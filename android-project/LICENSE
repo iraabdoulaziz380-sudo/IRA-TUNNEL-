@@ -1,0 +1,16 @@
+IRA TUNNEL - Licence & Conformité Open Source (GPL-3.0)
+
+Ce projet Android (com.iratunnel.app) intègre le moteur réseau sing-box / libbox
+développé par SagerNet (https://github.com/SagerNet/sing-box), distribué sous licence
+GNU General Public License v3.0 (GPL-3.0).
+
+Conformément aux conditions de la licence GPL-3.0 :
+1. Le code source complet de l'application cliente IRA TUNNEL ainsi que les scripts
+   d'intégration et de compilation de libbox sont fournis ouvertement.
+2. Toute redistribution de l'APK compilé intégrant libbox.aar doit s'accompagner
+   de la présente notice de licence et de l'accès au code source correspondant.
+3. Aucun serveur tiers propriétaire n'est imposé : chaque utilisateur reste maître
+   de ses propres configurations et serveurs VPN.
+
+Texte complet de la GPL-3.0 : https://www.gnu.org/licenses/gpl-3.0.txt
+Dépôt officiel sing-box : https://github.com/SagerNet/sing-box

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">IRA TUNNEL</string>
+    <string name="vpn_channel_name">Tunnel VPN IRA TUNNEL</string>
+    <string name="vpn_channel_desc">État et débit en temps réel de la connexion VPN</string>
+    <string name="status_connecting">Connexion en cours…</string>
+    <string name="status_connected">Connecté</string>
+    <string name="status_disconnecting">Fermeture du tunnel…</string>
+    <string name="status_disconnected">Déconnecté</string>
+</resources>

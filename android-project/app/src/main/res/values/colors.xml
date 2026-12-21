@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ira_bg_black">#04070D</color>
+    <color name="ira_midnight_blue">#08101E</color>
+    <color name="ira_electric_blue">#1D6BFF</color>
+    <color name="ira_cyan_glow">#00E5FF</color>
+</resources>
