@@ -23,8 +23,8 @@ object LocalDnsResolver : LocalDNSTransport {
     @RequiresApi(Build.VERSION_CODES.Q)
     override fun exchange(ctx: ExchangeContext, message: ByteArray) {
         val network = DefaultNetworkMonitor.defaultNetwork ?: error("Aucune interface réseau active.")
-        runBlocking {
-            suspendCoroutine { continuation ->
+        runBlocking<Unit> {
+            suspendCoroutine<Unit> { continuation ->
                 val signal = CancellationSignal()
                 ctx.onCancel {
                     signal.cancel()
@@ -63,8 +63,8 @@ object LocalDnsResolver : LocalDNSTransport {
     override fun lookup(ctx: ExchangeContext, networkType: String, domain: String) {
         val network = DefaultNetworkMonitor.defaultNetwork
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && network != null) {
-            runBlocking {
-                suspendCoroutine { continuation ->
+            runBlocking<Unit> {
+                suspendCoroutine<Unit> { continuation ->
                     val signal = CancellationSignal()
                     ctx.onCancel {
                         signal.cancel()
