@@ -1,0 +1,111 @@
+name: Build IRA TUNNEL APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-libbox:
+    name: Build libbox.aar (${{ matrix.go_arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go_arch: [ arm64, arm, amd64, "386" ]
+    steps:
+      - name: Checkout sing-box v1.14.8
+        uses: actions/checkout@v4
+        with:
+          repository: SagerNet/sing-box
+          ref: v1.14.8
+          path: sing-box
+      - name: Setup Go 1.26.11
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.11"
+          cache: false
+      - name: Setup OpenJDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Setup Android NDK r28
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r28
+      - name: Install gomobile & Build libbox slice
+        working-directory: sing-box
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          go install -v github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
+          go install -v github.com/sagernet/gomobile/cmd/gobind@v0.1.13
+          export PATH="$PATH:$(go env GOPATH)/bin"
+          mkdir -p ../dist/${{ matrix.go_arch }}
+          go run ./cmd/internal/build_libbox -target android -platform android/${{ matrix.go_arch }}
+          mv libbox.aar ../dist/${{ matrix.go_arch }}/libbox.aar
+      - name: Upload libbox slice
+        uses: actions/upload-artifact@v4
+        with:
+          name: libbox-slice-${{ matrix.go_arch }}
+          path: dist/${{ matrix.go_arch }}/libbox.aar
+
+  build-apk:
+    name: Build IRA TUNNEL Android APK
+    needs: build-libbox
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout IRA TUNNEL
+        uses: actions/checkout@v4
+      - name: Checkout sing-box merge tool
+        uses: actions/checkout@v4
+        with:
+          repository: SagerNet/sing-box
+          ref: v1.14.8
+          path: sing-box-merge
+      - name: Setup Go 1.26.11
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.11"
+          cache: false
+      - name: Setup OpenJDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Download libbox slices
+        uses: actions/download-artifact@v4
+        with:
+          pattern: libbox-slice-*
+          path: libbox-inputs
+      - name: Merge multi-ABI libbox.aar
+        working-directory: sing-box-merge
+        run: |
+          mkdir -p ../app/libs
+          go run ./cmd/internal/merge_aar -output ../app/libs/libbox.aar ../libbox-inputs/*/libbox.aar
+      - name: Run Kotlin Unit Tests & Assemble Debug APK
+        run: |
+          PROJECT_DIR="."
+          if [ ! -f "settings.gradle.kts" ] && [ -f "android-project/settings.gradle.kts" ]; then
+            PROJECT_DIR="android-project"
+            mkdir -p android-project/app/libs
+            cp -f app/libs/libbox.aar android-project/app/libs/libbox.aar
+          fi
+          gradle -p "$PROJECT_DIR" testDebugUnitTest assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: IRA-TUNNEL-APK
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            android-project/app/build/outputs/apk/debug/*.apk
