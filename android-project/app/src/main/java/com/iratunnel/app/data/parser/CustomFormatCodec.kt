@@ -86,20 +86,22 @@ object CustomFormatCodec {
 
         val detectedExt = fileName?.let { extractExtensionLabel(it) }
 
-        // Cas 1 : JSON direct IRATUNNEL-V1
-        if (trimmed.startsWith("{")) {
-            val envelope = runCatching { json.decodeFromString<IraEnvelope>(trimmed) }.getOrNull()
-            if (envelope != null && envelope.format == "IRATUNNEL-V1") {
-                require(envelope.payload.isNotBlank()) {
-                    "L'enveloppe ${envelope.extensionTag} ne contient aucune charge utile VPN."
+        // Cas 1 : JSON direct IRATUNNEL-V1, sing-box ou V2Ray/Xray (objet ou tableau)
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            if (trimmed.startsWith("{")) {
+                val envelope = runCatching { json.decodeFromString<IraEnvelope>(trimmed) }.getOrNull()
+                if (envelope != null && envelope.format == "IRATUNNEL-V1") {
+                    require(envelope.payload.isNotBlank()) {
+                        "L'enveloppe ${envelope.extensionTag} ne contient aucune charge utile VPN."
+                    }
+                    return DecodedCustomPayload(
+                        payloadText = unwrapNestedPayload(envelope.payload),
+                        formatLabel = detectedExt ?: envelope.extensionTag,
+                        suggestedName = envelope.name.takeIf { it.isNotBlank() }
+                    )
                 }
-                return DecodedCustomPayload(
-                    payloadText = unwrapNestedPayload(envelope.payload),
-                    formatLabel = detectedExt ?: envelope.extensionTag,
-                    suggestedName = envelope.name.takeIf { it.isNotBlank() }
-                )
             }
-            // Sinon, peut-être un JSON sing-box brut
+            // Sinon, JSON sing-box ou V2Ray/Xray brut
             return DecodedCustomPayload(
                 payloadText = trimmed,
                 formatLabel = detectedExt ?: "SINGBOX-JSON",
@@ -133,7 +135,7 @@ object CustomFormatCodec {
                     )
                 }
             }
-            if (looksLikeProtocolText(inner) || inner.startsWith("{")) {
+            if (looksLikeProtocolText(inner) || inner.startsWith("{") || inner.startsWith("[")) {
                 return DecodedCustomPayload(
                     payloadText = inner,
                     formatLabel = detectedExt ?: "BASE64",
@@ -144,13 +146,13 @@ object CustomFormatCodec {
 
         throw IllegalArgumentException(
             "Contenu non reconnu${detectedExt?.let { " pour le format .$it" } ?: ""}. " +
-                "Aucune configuration VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC ou sing-box JSON valide détectée."
+                "Aucune configuration VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, sing-box JSON ou V2Ray/Xray JSON valide détectée."
         )
     }
 
     private fun unwrapNestedPayload(payload: String): String {
         val clean = payload.trim()
-        if (looksLikeProtocolText(clean) || clean.startsWith("{")) return clean
+        if (looksLikeProtocolText(clean) || clean.startsWith("{") || clean.startsWith("[")) return clean
         return tryDecodeBase64(clean)?.trim() ?: clean
     }
 
