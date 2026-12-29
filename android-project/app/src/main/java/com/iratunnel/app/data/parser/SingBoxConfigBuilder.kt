@@ -51,17 +51,14 @@ object SingBoxConfigBuilder {
                         if (settings.dohServer.startsWith("https://")) {
                             put("path", pathOnly)
                         }
+                        if (!isIpLiteral(hostOnly)) {
+                            put("domain_resolver", "local-dns")
+                        }
                         put("detour", "proxy")
                     })
                     add(buildJsonObject {
                         put("tag", "local-dns")
                         put("type", "local")
-                    })
-                }
-                putJsonArray("rules") {
-                    add(buildJsonObject {
-                        put("outbound", "any")
-                        put("server", "local-dns")
                     })
                 }
                 put("final", "proxy-dns")
@@ -240,30 +237,3 @@ object SingBoxConfigBuilder {
         if (!parsed.containsKey("inbounds")) {
             parsed["inbounds"] = JsonArray(listOf(buildTunInbound(settings)))
         }
-        return prettyJson.encodeToString(JsonObject.serializer(), JsonObject(parsed))
-    }
-}
-
-object SecretRedactor {
-    private val secretPatterns = listOf(
-        Regex("""("uuid"\s*:\s*")[^"]+(")""", RegexOption.IGNORE_CASE),
-        Regex("""("password"\s*:\s*")[^"]+(")""", RegexOption.IGNORE_CASE),
-        Regex("""("private_key"\s*:\s*")[^"]+(")""", RegexOption.IGNORE_CASE),
-        Regex("""("public_key"\s*:\s*")[^"]+(")""", RegexOption.IGNORE_CASE),
-        Regex("""("short_id"\s*:\s*")[^"]+(")""", RegexOption.IGNORE_CASE),
-        Regex("""(vless|vmess|trojan|ss|hysteria2|hy2|tuic)://[^\s"']+""", RegexOption.IGNORE_CASE)
-    )
-
-    fun redact(text: String): String {
-        var sanitized = text
-        for (i in 0 until secretPatterns.size - 1) {
-            sanitized = secretPatterns[i].replace(sanitized) { m ->
-                "${m.groupValues[1]}[MASQUÉ]${m.groupValues[2]}"
-            }
-        }
-        sanitized = secretPatterns.last().replace(sanitized) { m ->
-            "${m.groupValues[1]}://[URI_MASQUÉE]"
-        }
-        return sanitized
-    }
-}
