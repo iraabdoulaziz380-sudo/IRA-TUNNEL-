@@ -22,61 +22,23 @@ object LocalDnsResolver : LocalDNSTransport {
 
     @RequiresApi(Build.VERSION_CODES.Q)
     override fun exchange(ctx: ExchangeContext, message: ByteArray) {
-        val network = DefaultNetworkMonitor.defaultNetwork ?: error("Aucune interface réseau active.")
-        runBlocking<Unit> {
-            suspendCoroutine<Unit> { continuation ->
-                val signal = CancellationSignal()
-                ctx.onCancel {
-                    signal.cancel()
-                    if (continuation.context.let { true }) {
-                        runCatching { continuation.resumeWithException(CancellationException()) }
-                    }
-                }
-                val callback = object : DnsResolver.Callback<ByteArray> {
-                    override fun onAnswer(answer: ByteArray, rcode: Int) {
-                        if (rcode == 0) ctx.rawSuccess(answer) else ctx.errorCode(rcode)
-                        runCatching { continuation.resume(Unit) }
-                    }
-
-                    override fun onError(error: DnsResolver.DnsException) {
-                        val cause = error.cause
-                        if (cause is ErrnoException) {
-                            ctx.errnoCode(cause.errno)
-                            runCatching { continuation.resume(Unit) }
-                        } else {
-                            runCatching { continuation.resumeWithException(error) }
-                        }
-                    }
-                }
-                DnsResolver.getInstance().rawQuery(
-                    network,
-                    message,
-                    DnsResolver.FLAG_NO_RETRY,
-                    Dispatchers.IO.asExecutor(),
-                    signal,
-                    callback
-                )
-            }
+        val network = DefaultNetworkMonitor.getPhysicalNetwork()
+        if (network == null) {
+            EngineController.appendLog("DNS local : aucune interface physique disponible.")
+            ctx.errorCode(2)
+            return
         }
-    }
-
-    override fun lookup(ctx: ExchangeContext, networkType: String, domain: String) {
-        val network = DefaultNetworkMonitor.defaultNetwork
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && network != null) {
-            runBlocking<Unit> {
+        runBlocking<Unit> {
+            runCatching {
                 suspendCoroutine<Unit> { continuation ->
                     val signal = CancellationSignal()
                     ctx.onCancel {
                         signal.cancel()
                         runCatching { continuation.resumeWithException(CancellationException()) }
                     }
-                    val callback = object : DnsResolver.Callback<Collection<InetAddress>> {
-                        override fun onAnswer(answer: Collection<InetAddress>, rcode: Int) {
-                            if (rcode == 0) {
-                                ctx.success(answer.mapNotNull { it.hostAddress }.joinToString("\n"))
-                            } else {
-                                ctx.errorCode(rcode)
-                            }
+                    val callback = object : DnsResolver.Callback<ByteArray> {
+                        override fun onAnswer(answer: ByteArray, rcode: Int) {
+                            if (rcode == 0) ctx.rawSuccess(answer) else ctx.errorCode(rcode)
                             runCatching { continuation.resume(Unit) }
                         }
 
@@ -84,50 +46,120 @@ object LocalDnsResolver : LocalDNSTransport {
                             val cause = error.cause
                             if (cause is ErrnoException) {
                                 ctx.errnoCode(cause.errno)
-                                runCatching { continuation.resume(Unit) }
                             } else {
-                                runCatching { continuation.resumeWithException(error) }
+                                ctx.errorCode(2)
                             }
+                            runCatching { continuation.resume(Unit) }
                         }
                     }
-                    val qType = when {
-                        networkType.endsWith("4") -> DnsResolver.TYPE_A
-                        networkType.endsWith("6") -> DnsResolver.TYPE_AAAA
-                        else -> null
+                    // Flags = 0 pour autoriser les nouvelles tentatives DNS sur réseau mobile (4G/4.5G)
+                    DnsResolver.getInstance().rawQuery(
+                        network,
+                        message,
+                        0,
+                        Dispatchers.IO.asExecutor(),
+                        signal,
+                        callback
+                    )
+                }
+            }.onFailure { err ->
+                if (err !is CancellationException) {
+                    ctx.errorCode(2)
+                }
+            }
+        }
+    }
+
+    override fun lookup(ctx: ExchangeContext, networkType: String, domain: String) {
+        val network = DefaultNetworkMonitor.getPhysicalNetwork()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && network != null) {
+            runBlocking<Unit> {
+                runCatching {
+                    suspendCoroutine<Unit> { continuation ->
+                        val signal = CancellationSignal()
+                        ctx.onCancel {
+                            signal.cancel()
+                            runCatching { continuation.resumeWithException(CancellationException()) }
+                        }
+                        val callback = object : DnsResolver.Callback<Collection<InetAddress>> {
+                            override fun onAnswer(answer: Collection<InetAddress>, rcode: Int) {
+                                if (rcode == 0 && answer.isNotEmpty()) {
+                                    ctx.success(answer.mapNotNull { it.hostAddress }.joinToString("\n"))
+                                } else {
+                                    fallbackLookup(ctx, network, domain, rcode.takeIf { it != 0 } ?: 3)
+                                }
+                                runCatching { continuation.resume(Unit) }
+                            }
+
+                            override fun onError(error: DnsResolver.DnsException) {
+                                val cause = error.cause
+                                if (cause is ErrnoException) {
+                                    fallbackLookup(ctx, network, domain, null, cause.errno)
+                                } else {
+                                    fallbackLookup(ctx, network, domain, 2)
+                                }
+                                runCatching { continuation.resume(Unit) }
+                            }
+                        }
+                        val qType = when {
+                            networkType.endsWith("4") -> DnsResolver.TYPE_A
+                            networkType.endsWith("6") -> DnsResolver.TYPE_AAAA
+                            else -> null
+                        }
+                        if (qType != null) {
+                            DnsResolver.getInstance().query(
+                                network,
+                                domain,
+                                qType,
+                                0,
+                                Dispatchers.IO.asExecutor(),
+                                signal,
+                                callback
+                            )
+                        } else {
+                            DnsResolver.getInstance().query(
+                                network,
+                                domain,
+                                0,
+                                Dispatchers.IO.asExecutor(),
+                                signal,
+                                callback
+                            )
+                        }
                     }
-                    if (qType != null) {
-                        DnsResolver.getInstance().query(
-                            network,
-                            domain,
-                            qType,
-                            DnsResolver.FLAG_NO_RETRY,
-                            Dispatchers.IO.asExecutor(),
-                            signal,
-                            callback
-                        )
-                    } else {
-                        DnsResolver.getInstance().query(
-                            network,
-                            domain,
-                            DnsResolver.FLAG_NO_RETRY,
-                            Dispatchers.IO.asExecutor(),
-                            signal,
-                            callback
-                        )
+                }.onFailure { err ->
+                    if (err !is CancellationException) {
+                        fallbackLookup(ctx, network, domain, 2)
                     }
                 }
             }
         } else {
-            runCatching {
-                val addrs = if (network != null) {
-                    network.getAllByName(domain)
-                } else {
-                    InetAddress.getAllByName(domain)
-                }
-                ctx.success(addrs.mapNotNull { it.hostAddress }.joinToString("\n"))
-            }.onFailure {
-                ctx.errorCode(3)
+            fallbackLookup(ctx, network, domain, 3)
+        }
+    }
+
+    private fun fallbackLookup(
+        ctx: ExchangeContext,
+        network: android.net.Network?,
+        domain: String,
+        fallbackRcode: Int?,
+        errno: Int? = null
+    ) {
+        val resolved = runCatching {
+            val addrs = if (network != null) {
+                network.getAllByName(domain)
+            } else {
+                InetAddress.getAllByName(domain)
             }
+            addrs.mapNotNull { it.hostAddress }
+        }.getOrNull()
+
+        if (!resolved.isNullOrEmpty()) {
+            ctx.success(resolved.joinToString("\n"))
+        } else if (errno != null) {
+            ctx.errnoCode(errno)
+        } else {
+            ctx.errorCode(fallbackRcode ?: 2)
         }
     }
 }
