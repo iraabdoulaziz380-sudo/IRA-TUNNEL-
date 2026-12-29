@@ -1,4 +1,4 @@
-package com.iratunnel.app.vpn
+package com.iratunnel.appackage com.iratunnel.app.vpn
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -49,8 +49,6 @@ class IraVpnService : VpnService(), CommandServerHandler {
             if (!protect(fd)) {
                 EngineController.appendLog("Alerte : protect(fd=$fd) refusé par Android.")
             }
-        }
-            protect(fd)
         }
 
         override fun openTun(options: TunOptions): Int {
