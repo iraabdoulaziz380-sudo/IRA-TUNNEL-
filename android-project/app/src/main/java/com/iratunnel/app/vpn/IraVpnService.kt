@@ -46,6 +46,10 @@ class IraVpnService : VpnService(), CommandServerHandler {
 
     private val platformInterface: PlatformInterface = object : IraPlatformInterface() {
         override fun autoDetectInterfaceControl(fd: Int) {
+            if (!protect(fd)) {
+                EngineController.appendLog("Alerte : protect(fd=$fd) refusé par Android.")
+            }
+        }
             protect(fd)
         }
 
